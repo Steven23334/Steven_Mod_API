@@ -121,7 +121,7 @@ configurations {
 
 dependencies {
     implementation "net.neoforged:neoforge:21.1.133"
-    implementation "maven.modrinth:touhou-little-maid:1.5.2-neoforge+mc1.21.1"
+    implementation "maven.modrinth:touhou-little-maid:1.5.3-neoforge+mc1.21.1"
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.

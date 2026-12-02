@@ -23,6 +23,8 @@ public class ModCreativeModeTabs {
                     // 向标签页填充物品
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.ICON_ITEM.get());                 // API 自己的物品
+                        output.accept(ModItems.ANIMATION_WAND.get());            // 女仆动画魔杖
+                        output.accept(ModItems.CONFIG_BOOK.get());               // Steven 的配置书
                         ApiTabContributors.collectAll().forEach(output::accept); // 子模组贡献的物品
                     })
                     .build());

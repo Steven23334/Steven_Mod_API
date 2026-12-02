@@ -13,6 +13,14 @@ public class ModItems {
     public static final DeferredItem<Item> ICON_ITEM =
             ITEMS.registerSimpleItem("icon_item", new Item.Properties());
 
+    // 女仆动画魔杖：对女仆右键打开动画列表
+    public static final DeferredItem<Item> ANIMATION_WAND =
+            ITEMS.register("animation_wand", () -> new AnimationWandItem(new Item.Properties().stacksTo(1)));
+
+    // Steven 的配置书：右键打开已注册模组的配置界面
+    public static final DeferredItem<Item> CONFIG_BOOK =
+            ITEMS.register("config_book", () -> new ConfigBookItem(new Item.Properties().stacksTo(1)));
+
     public static void register(IEventBus eventBus) {
         ITEMS.register(eventBus);
     }

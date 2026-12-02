@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GRG",
+    "RCR",
+    "GRG"
+  ],
+  "key": {
+    "G": { "item": "minecraft:gold_ingot" },
+    "R": { "item": "minecraft:redstone" },
+    "C": { "item": "minecraft:clock" }
+  },
+  "result": {
+    "id": "steven_mod_api:animation_wand",
+    "count": 1
+  }
+}
