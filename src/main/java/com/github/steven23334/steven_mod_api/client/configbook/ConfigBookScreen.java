@@ -34,15 +34,19 @@ import java.util.Map;
 /**
  * 配置书主界面。
  *
- * <p>顶部每页显示两个模组卡片，模组过多时出现左右翻页按钮；
- * 下方左侧是配置分类，右侧是类似 NeoForge 的配置项控件。</p>
+ * <p>顶部是“模组菜单”下拉框：点击箭头展开模组列表，列表上下箭头用于翻页，
+ * 点击某个模组后自动收起。下方左侧是配置分类，右侧是类似 NeoForge 的配置项控件。</p>
  */
 public final class ConfigBookScreen extends Screen {
     private static final int MARGIN = 16;
-    private static final int PROVIDER_TOP = 30;
-    private static final int PROVIDER_HEIGHT = 30;
-    private static final int PROVIDER_GAP = 8;
-    private static final int PROVIDERS_PER_PAGE = 2;
+    private static final int MOD_MENU_Y = 26;
+    private static final int MOD_MENU_HEIGHT = 22;
+    private static final int MOD_MENU_MAX_WIDTH = 300;
+    private static final int MOD_MENU_GAP = 2;
+    private static final int MOD_MENU_ARROW_HEIGHT = 16;
+    private static final int MOD_MENU_ROW_HEIGHT = 20;
+    private static final int MOD_MENU_PADDING = 4;
+    private static final int MOD_MENU_BOTTOM_MARGIN = 38;
     private static final int CONTENT_TOP = 72;
     private static final int BOTTOM_MARGIN = 34;
     private static final int CATEGORY_WIDTH = 116;
@@ -70,8 +74,9 @@ public final class ConfigBookScreen extends Screen {
     private int selectedCategory;
     private int optionScroll;
     private int categoryScroll;
+    private boolean providerMenuOpen;
 
-    private final List<ProviderHit> providerHits = new ArrayList<>();
+    private final List<MenuRowHit> providerMenuHits = new ArrayList<>();
     private final List<CategoryHit> categoryHits = new ArrayList<>();
     private final List<OptionRow> optionRows = new ArrayList<>();
     private final List<StringConfigOption> currentStringOptions = new ArrayList<>();
@@ -94,12 +99,10 @@ public final class ConfigBookScreen extends Screen {
         if (this.providers.isEmpty()) {
             this.selectedProvider = 0;
             this.providerPage = 0;
+            this.providerMenuOpen = false;
         } else {
             this.selectedProvider = Mth.clamp(this.selectedProvider, 0, this.providers.size() - 1);
             this.providerPage = Mth.clamp(this.providerPage, 0, providerPageCount() - 1);
-            if (!selectedProviderOnPage()) {
-                this.selectedProvider = Math.min(firstProviderOnPage(), this.providers.size() - 1);
-            }
         }
         this.selectedCategory = 0;
         this.optionScroll = 0;
@@ -150,12 +153,16 @@ public final class ConfigBookScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         this.renderBackground(graphics, mouseX, mouseY, partialTick);
         this.renderHeader(graphics);
-        this.renderProviders(graphics, mouseX, mouseY);
+        this.renderModMenuHeader(graphics, mouseX, mouseY);
         this.renderCategories(graphics, mouseX, mouseY);
         this.renderOptions(graphics, mouseX, mouseY);
 
         for (Renderable renderable : this.renderables) {
             renderable.render(graphics, mouseX, mouseY, partialTick);
+        }
+        // 下拉列表最后绘制，覆盖配置内容。
+        if (this.providerMenuOpen) {
+            this.renderModMenuDropdown(graphics, mouseX, mouseY);
         }
         this.renderTooltips(graphics, mouseX, mouseY);
     }
@@ -164,60 +171,102 @@ public final class ConfigBookScreen extends Screen {
         graphics.drawCenteredString(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
     }
 
-    private void renderProviders(GuiGraphics graphics, int mouseX, int mouseY) {
-        this.providerHits.clear();
+    private void renderModMenuHeader(GuiGraphics graphics, int mouseX, int mouseY) {
         if (this.providers.isEmpty()) {
-            graphics.drawCenteredString(this.font,
-                    Component.translatable("gui.steven_mod_api.config.empty"),
-                    this.width / 2, CONTENT_TOP + 40, COLOR_TEXT_DIM);
             return;
         }
+        int x = MARGIN;
+        int y = MOD_MENU_Y;
+        int width = modMenuWidth();
+        boolean hovered = inside(mouseX, mouseY, x, y, width, MOD_MENU_HEIGHT);
+        graphics.fill(x, y, x + width, y + MOD_MENU_HEIGHT,
+                hovered ? COLOR_BUTTON_HOVER : COLOR_PANEL);
+        drawBorder(graphics, x, y, width, MOD_MENU_HEIGHT,
+                this.providerMenuOpen ? COLOR_ACCENT : COLOR_PANEL_BORDER);
 
+        Component label = Component.translatable("gui.steven_mod_api.config.mod_menu");
+        graphics.drawString(this.font, label, x + 8, y + 7, COLOR_TEXT, false);
+        graphics.drawCenteredString(this.font, Component.literal("v"),
+                x + width - 14, y + 7, COLOR_TEXT_DIM);
+
+        ConfigBookProvider provider = currentProvider();
+        if (provider != null) {
+            int textX = x + 8 + this.font.width(label) + 10;
+            int textWidth = x + width - 22 - textX;
+            String selected = this.font.plainSubstrByWidth(
+                    safe(provider.displayName()).getString(), Math.max(10, textWidth));
+            graphics.drawString(this.font, Component.literal(selected), textX, y + 7,
+                    COLOR_TEXT_DIM, false);
+        }
+    }
+
+    private void renderModMenuDropdown(GuiGraphics graphics, int mouseX, int mouseY) {
+        this.providerMenuHits.clear();
+        if (this.providers.isEmpty()) {
+            return;
+        }
+        this.providerPage = Mth.clamp(this.providerPage, 0, providerPageCount() - 1);
+
+        int x = MARGIN;
+        int y = MOD_MENU_Y + MOD_MENU_HEIGHT + MOD_MENU_GAP;
+        int width = modMenuWidth();
+        int rows = providersPerPage();
+        int height = MOD_MENU_PADDING * 2 + MOD_MENU_ARROW_HEIGHT * 2
+                + rows * MOD_MENU_ROW_HEIGHT;
+
+        graphics.fill(x, y, x + width, y + height, COLOR_PANEL);
+        drawBorder(graphics, x, y, width, height, COLOR_ACCENT);
+
+        int arrowX = x + MOD_MENU_PADDING;
+        int arrowWidth = width - MOD_MENU_PADDING * 2;
+        int topArrowY = y + MOD_MENU_PADDING;
+        boolean canPrevious = this.providerPage > 0;
+        drawArrow(graphics, arrowX, topArrowY, arrowWidth, MOD_MENU_ARROW_HEIGHT, "^",
+                canPrevious, canPrevious && inside(mouseX, mouseY,
+                        arrowX, topArrowY, arrowWidth, MOD_MENU_ARROW_HEIGHT));
+        Component page = Component.translatable("gui.steven_mod_api.config.page",
+                this.providerPage + 1, providerPageCount());
+        graphics.drawString(this.font, page,
+                x + width - MOD_MENU_PADDING - 4 - this.font.width(page),
+                topArrowY + 4, COLOR_TEXT_DIM, false);
+
+        int listY = topArrowY + MOD_MENU_ARROW_HEIGHT;
         int first = firstProviderOnPage();
-        int visible = Math.min(PROVIDERS_PER_PAGE, this.providers.size() - first);
-        int available = this.width - 64;
-        int cardWidth = Math.max(80, (available - PROVIDER_GAP) / 2);
-
+        int visible = Math.min(rows, this.providers.size() - first);
         for (int i = 0; i < visible; i++) {
             int index = first + i;
             ConfigBookProvider provider = this.providers.get(index);
-            int x = 32 + i * (cardWidth + PROVIDER_GAP);
-            int y = PROVIDER_TOP;
+            int rowY = listY + i * MOD_MENU_ROW_HEIGHT;
             boolean selected = index == this.selectedProvider;
-            boolean hovered = inside(mouseX, mouseY, x, y, cardWidth, PROVIDER_HEIGHT);
+            boolean hovered = inside(mouseX, mouseY, x + 4, rowY, width - 8,
+                    MOD_MENU_ROW_HEIGHT - 1);
+            graphics.fill(x + 4, rowY, x + width - 4, rowY + MOD_MENU_ROW_HEIGHT - 1,
+                    selected ? COLOR_SELECTED : hovered ? COLOR_BUTTON_HOVER : COLOR_ROW);
 
-            graphics.fill(x, y, x + cardWidth, y + PROVIDER_HEIGHT,
-                    selected ? COLOR_SELECTED : hovered ? COLOR_BUTTON_HOVER : COLOR_PANEL);
-            drawBorder(graphics, x, y, cardWidth, PROVIDER_HEIGHT, selected ? COLOR_ACCENT : COLOR_PANEL_BORDER);
-
+            String number = (index + 1) + ".";
+            graphics.drawString(this.font, Component.literal(number), x + 8, rowY + 6,
+                    COLOR_TEXT_DIM, false);
             ItemStack icon = this.icon(provider);
             if (!icon.isEmpty()) {
-                graphics.renderItem(icon, x + 5, y + 7);
+                graphics.renderItem(icon, x + 30, rowY + 2);
             }
-            Component displayName = safe(provider.displayName());
-            String name = this.font.plainSubstrByWidth(displayName.getString(), cardWidth - 30);
-            graphics.drawString(this.font, Component.literal(name), x + 26, y + 6, 0xFFFFFFFF, false);
-            String description = this.font.plainSubstrByWidth(safe(provider.description()).getString(), cardWidth - 30);
-            if (!description.isBlank()) {
-                graphics.drawString(this.font, Component.literal(description), x + 26, y + 18,
-                        COLOR_TEXT_DIM, false);
-            }
-            this.providerHits.add(new ProviderHit(index, x, y, cardWidth, PROVIDER_HEIGHT));
+            String name = this.font.plainSubstrByWidth(
+                    safe(provider.displayName()).getString(), width - 60);
+            graphics.drawString(this.font, Component.literal(name), x + 50, rowY + 6,
+                    selected ? 0xFFFFFFFF : COLOR_TEXT, false);
+            this.providerMenuHits.add(new MenuRowHit(index, x + 4, rowY, width - 8,
+                    MOD_MENU_ROW_HEIGHT - 1));
         }
 
-        if (providerPageCount() > 1) {
-            int arrowY = PROVIDER_TOP + 4;
-            int arrowHeight = PROVIDER_HEIGHT - 8;
-            boolean canPrevious = this.providerPage > 0;
-            boolean canNext = this.providerPage < providerPageCount() - 1;
-            drawArrow(graphics, 8, arrowY, 18, arrowHeight, "<", canPrevious,
-                    canPrevious && inside(mouseX, mouseY, 8, arrowY, 18, arrowHeight));
-            drawArrow(graphics, this.width - 26, arrowY, 18, arrowHeight, ">", canNext,
-                    canNext && inside(mouseX, mouseY, this.width - 26, arrowY, 18, arrowHeight));
-            Component page = Component.translatable("gui.steven_mod_api.config.page",
-                    this.providerPage + 1, providerPageCount());
-            graphics.drawCenteredString(this.font, page, this.width / 2, 62, COLOR_TEXT_DIM);
-        }
+        int bottomArrowY = listY + rows * MOD_MENU_ROW_HEIGHT;
+        boolean canNext = this.providerPage < providerPageCount() - 1;
+        drawArrow(graphics, arrowX, bottomArrowY, arrowWidth, MOD_MENU_ARROW_HEIGHT, "v",
+                canNext, canNext && inside(mouseX, mouseY,
+                        arrowX, bottomArrowY, arrowWidth, MOD_MENU_ARROW_HEIGHT));
+    }
+
+    private int modMenuWidth() {
+        return Math.max(140, Math.min(MOD_MENU_MAX_WIDTH, this.width - MARGIN * 2));
     }
 
     private void drawArrow(GuiGraphics graphics, int x, int y, int width, int height,
@@ -410,17 +459,35 @@ public final class ConfigBookScreen extends Screen {
     }
 
     private void renderTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
-        for (ProviderHit hit : this.providerHits) {
-            if (hit.contains(mouseX, mouseY)) {
-                ConfigBookProvider provider = this.providers.get(hit.index());
+        if (this.providerMenuOpen) {
+            for (MenuRowHit hit : this.providerMenuHits) {
+                if (hit.contains(mouseX, mouseY)) {
+                    ConfigBookProvider provider = this.providers.get(hit.index());
+                    Component description = safe(provider.description());
+                    if (!description.getString().isBlank()) {
+                        graphics.renderComponentTooltip(this.font,
+                                List.of(safe(provider.displayName()),
+                                        description.copy().withStyle(ChatFormatting.GRAY)),
+                                mouseX, mouseY);
+                    }
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (insideModMenuHeader(mouseX, mouseY)) {
+            ConfigBookProvider provider = currentProvider();
+            if (provider != null) {
                 Component description = safe(provider.description());
                 if (!description.getString().isBlank()) {
                     graphics.renderComponentTooltip(this.font,
-                            List.of(safe(provider.displayName()), description.copy().withStyle(ChatFormatting.GRAY)),
+                            List.of(safe(provider.displayName()),
+                                    description.copy().withStyle(ChatFormatting.GRAY)),
                             mouseX, mouseY);
                 }
-                return;
             }
+            return;
         }
 
         for (CategoryHit hit : this.categoryHits) {
@@ -461,32 +528,25 @@ public final class ConfigBookScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && insideModMenuHeader(mouseX, mouseY)) {
+            if (this.providers.isEmpty()) {
+                return false;
+            }
+            if (this.providerMenuOpen) {
+                closeModMenu();
+            } else {
+                openModMenu();
+            }
+            return true;
+        }
+        if (this.providerMenuOpen) {
+            return handleModMenuClick(mouseX, mouseY, button);
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
         if (button != 0) {
             return false;
-        }
-        if (providerPageCount() > 1) {
-            int arrowY = PROVIDER_TOP + 4;
-            int arrowHeight = PROVIDER_HEIGHT - 8;
-            if (mouseY >= arrowY && mouseY < arrowY + arrowHeight) {
-                if (mouseX >= 8 && mouseX < 26 && this.providerPage > 0) {
-                    changeProviderPage(-1);
-                    return true;
-                }
-                if (mouseX >= this.width - 26 && mouseX < this.width - 8
-                        && this.providerPage < providerPageCount() - 1) {
-                    changeProviderPage(1);
-                    return true;
-                }
-            }
-        }
-        for (ProviderHit hit : this.providerHits) {
-            if (hit.contains(mouseX, mouseY)) {
-                this.selectProvider(hit.index());
-                return true;
-            }
         }
         for (CategoryHit hit : this.categoryHits) {
             if (hit.contains(mouseX, mouseY)) {
@@ -500,6 +560,33 @@ public final class ConfigBookScreen extends Screen {
             }
         }
         return false;
+    }
+
+    private boolean handleModMenuClick(double mouseX, double mouseY, int button) {
+        if (button != 0) {
+            return false;
+        }
+        int topArrowY = modMenuDropdownY() + MOD_MENU_PADDING;
+        int arrowX = MARGIN + MOD_MENU_PADDING;
+        int arrowWidth = modMenuWidth() - MOD_MENU_PADDING * 2;
+        int bottomArrowY = topArrowY + MOD_MENU_ARROW_HEIGHT
+                + providersPerPage() * MOD_MENU_ROW_HEIGHT;
+        if (inside(mouseX, mouseY, arrowX, topArrowY, arrowWidth, MOD_MENU_ARROW_HEIGHT)) {
+            changeProviderPage(-1);
+            return true;
+        }
+        if (inside(mouseX, mouseY, arrowX, bottomArrowY, arrowWidth, MOD_MENU_ARROW_HEIGHT)) {
+            changeProviderPage(1);
+            return true;
+        }
+        for (MenuRowHit hit : this.providerMenuHits) {
+            if (hit.contains(mouseX, mouseY)) {
+                this.selectProvider(hit.index());
+                return true;
+            }
+        }
+        closeModMenu();
+        return true;
     }
 
     private boolean handleControlClick(OptionRow row, double mouseX) {
@@ -577,7 +664,22 @@ public final class ConfigBookScreen extends Screen {
     }
 
     @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (this.providerMenuOpen && keyCode == 256) {
+            closeModMenu();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (this.providerMenuOpen) {
+            if (scrollY != 0.0D && insideModMenuDropdown(mouseX, mouseY)) {
+                changeProviderPage(-(int) Math.signum(scrollY));
+            }
+            return true;
+        }
         if (scrollY != 0.0D && mouseX >= optionsLeft() && mouseX < optionsRight()
                 && mouseY >= CONTENT_TOP + 28 && mouseY < contentBottom()) {
             int visibleRows = visibleRows();
@@ -602,23 +704,25 @@ public final class ConfigBookScreen extends Screen {
         if (pages <= 1) {
             return;
         }
-        int next = Mth.clamp(this.providerPage + delta, 0, pages - 1);
-        if (next == this.providerPage) {
+        this.providerPage = Mth.clamp(this.providerPage + delta, 0, pages - 1);
+    }
+
+    private void openModMenu() {
+        if (this.providers.isEmpty()) {
             return;
         }
-        this.saveStringOptions();
-        this.providerPage = next;
-        if (!selectedProviderOnPage()) {
-            this.selectedProvider = Math.min(firstProviderOnPage(), Math.max(0, this.providers.size() - 1));
-            this.selectedCategory = 0;
-            this.optionScroll = 0;
-            this.categoryScroll = 0;
-        }
-        this.rebuildBookWidgets();
+        this.providerPage = Math.min(this.selectedProvider / providersPerPage(),
+                providerPageCount() - 1);
+        this.providerMenuOpen = true;
+    }
+
+    private void closeModMenu() {
+        this.providerMenuOpen = false;
     }
 
     private void selectProvider(int index) {
         if (index < 0 || index >= this.providers.size() || index == this.selectedProvider) {
+            closeModMenu();
             return;
         }
         this.saveStringOptions();
@@ -626,6 +730,7 @@ public final class ConfigBookScreen extends Screen {
         this.selectedCategory = 0;
         this.optionScroll = 0;
         this.categoryScroll = 0;
+        closeModMenu();
         this.rebuildBookWidgets();
     }
 
@@ -675,10 +780,11 @@ public final class ConfigBookScreen extends Screen {
         }
         this.saveStringOptions();
         this.selectedProvider = providerIndex;
-        this.providerPage = providerIndex / PROVIDERS_PER_PAGE;
+        this.providerPage = providerIndex / providersPerPage();
         this.selectedCategory = categoryIndex;
         this.optionScroll = 0;
         this.categoryScroll = 0;
+        closeModMenu();
         this.rebuildBookWidgets();
     }
 
@@ -784,17 +890,40 @@ public final class ConfigBookScreen extends Screen {
         return Math.max(1, (contentBottom() - 4 - (CONTENT_TOP + 28)) / ROW_HEIGHT);
     }
 
-    private int firstProviderOnPage() {
-        return this.providerPage * PROVIDERS_PER_PAGE;
+    private int providersPerPage() {
+        int available = this.height - MOD_MENU_BOTTOM_MARGIN - modMenuDropdownY()
+                - MOD_MENU_PADDING * 2 - MOD_MENU_ARROW_HEIGHT * 2;
+        int byHeight = Math.max(1, available / MOD_MENU_ROW_HEIGHT);
+        // 列表每页数量同时参考窗口宽度：界面越宽，单页可容纳的模组越多。
+        int byWidth = Math.max(1, (this.width - MARGIN * 2) / 64);
+        return Math.max(1, Math.min(byHeight, byWidth));
     }
 
-    private boolean selectedProviderOnPage() {
-        int first = firstProviderOnPage();
-        return this.selectedProvider >= first && this.selectedProvider < first + PROVIDERS_PER_PAGE;
+    private int firstProviderOnPage() {
+        return this.providerPage * providersPerPage();
     }
 
     private int providerPageCount() {
-        return Math.max(1, (this.providers.size() + PROVIDERS_PER_PAGE - 1) / PROVIDERS_PER_PAGE);
+        int perPage = providersPerPage();
+        return Math.max(1, (this.providers.size() + perPage - 1) / perPage);
+    }
+
+    private int modMenuDropdownY() {
+        return MOD_MENU_Y + MOD_MENU_HEIGHT + MOD_MENU_GAP;
+    }
+
+    private int modMenuDropdownHeight() {
+        return MOD_MENU_PADDING * 2 + MOD_MENU_ARROW_HEIGHT * 2
+                + providersPerPage() * MOD_MENU_ROW_HEIGHT;
+    }
+
+    private boolean insideModMenuHeader(double mouseX, double mouseY) {
+        return inside(mouseX, mouseY, MARGIN, MOD_MENU_Y, modMenuWidth(), MOD_MENU_HEIGHT);
+    }
+
+    private boolean insideModMenuDropdown(double mouseX, double mouseY) {
+        return inside(mouseX, mouseY, MARGIN, modMenuDropdownY(), modMenuWidth(),
+                modMenuDropdownHeight());
     }
 
     private int contentBottom() {
@@ -847,7 +976,7 @@ public final class ConfigBookScreen extends Screen {
         return String.format(Locale.ROOT, "%.2f", value);
     }
 
-    private record ProviderHit(int index, int x, int y, int width, int height) {
+    private record MenuRowHit(int index, int x, int y, int width, int height) {
         private boolean contains(double mouseX, double mouseY) {
             return inside(mouseX, mouseY, this.x, this.y, this.width, this.height);
         }

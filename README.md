@@ -26,8 +26,9 @@ A personal NeoForge API library that shares common code — such as creative tab
 
 - **Configuration Book**
   Adds `steven_mod_api:config_book` to the creative tab. Right-click to open the configuration browser:
-  - Up to two mod cards per page, with automatic left/right page arrows when more mods are registered.
-  - Each mod card can have a fully custom display name and icon.
+  - A **mod menu** dropdown at the top. Click it to expand the mod list; the list has up/down arrows for pagination and collapses automatically after a mod is selected.
+  - The number of mods shown per page adapts to the window size, while the dropdown width and text width stay stable.
+  - Each mod entry can have a fully custom display name and icon.
   - A category sidebar and NeoForge-like controls: boolean toggle, integer/decimal sliders, text field, enum cycle button, action button and jump button.
   - Jump buttons can open another category/provider or run a custom action such as opening any screen.
   - All text fields use `Component`, so every name, description, label and button text supports translation keys.
@@ -146,8 +147,9 @@ implementation 'blank:steven_mod_api:1.0.0'
 
 - **配置书**
   在创造模式标签页中加入 `steven_mod_api:config_book`。右键打开配置浏览器：
-  - 每页最多显示两个模组卡片，注册的模组较多时自动出现左右翻页按钮。
-  - 每个模组卡片都可以完全自定义名称和图标。
+  - 顶部为“模组菜单”下拉框。点击展开模组列表，列表上下箭头用于翻页，点击某个模组后自动收起。
+  - 每页显示的模组数量随窗口大小自适应，下拉框宽度和文字宽度保持稳定。
+  - 每个模组条目都可以完全自定义名称和图标。
   - 下方提供分类侧栏和类似 NeoForge 的控件：开关、整数/浮点滑动条、文本框、枚举循环按钮、动作按钮和跳转按钮。
   - 跳转按钮可以打开其他分类/其他模组，也可以执行自定义动作（例如打开任意界面）。
   - 所有文本字段都是 `Component`，因此名称、描述、标签和按钮文字全部支持翻译键。

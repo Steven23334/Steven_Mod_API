@@ -42,6 +42,7 @@
   "gui.steven_mod_api.missing_tlm.exit": "Exit",
 
   "gui.steven_mod_api.config.title": "Configuration Book",
+  "gui.steven_mod_api.config.mod_menu": "Mods",
   "gui.steven_mod_api.config.page": "%s/%s",
   "gui.steven_mod_api.config.empty": "No mods have registered configuration pages yet.",
   "gui.steven_mod_api.config.empty_categories": "This mod has no configuration categories.",
